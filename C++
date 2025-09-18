@@ -1,0 +1,270 @@
+import pygame
+import math
+import random
+
+# Initialize pygame
+pygame.init()
+
+# Screen dimensions
+WIDTH, HEIGHT = 1000, 600
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("PPBR Robot Simulation")
+
+# Colors
+BACKGROUND = (230, 250, 230)
+LINE_COLOR = (20, 20, 20)
+ROBOT_COLOR = (70, 130, 180)
+FRAME_COLOR = (180, 70, 70)
+BALL_COLOR = (255, 140, 0)
+GOAL_COLOR = (50, 150, 50)
+TEXT_COLOR = (30, 30, 30)
+
+# Robot properties
+robot_x = 100
+robot_y = HEIGHT // 2
+robot_width = 80
+robot_height = 60
+robot_speed = 2
+
+# Frame properties
+frame_width = 100
+frame_height = 40
+frame_raised_y = robot_y + robot_height
+frame_lowered_y = robot_y + robot_height + 30
+frame_y = frame_raised_y
+frame_lowered = False
+
+# Ball properties
+ball_radius = 15
+ball_x = robot_x + robot_width // 2
+ball_y = robot_y - ball_radius - 5
+ball_speed_x = 0
+ball_in_frame = True
+ball_scored = False
+
+# IR sensors
+sensor_offset = 10
+sensor_length = 30
+sensor_active = False
+
+# Lines (start, first, second)
+lines_x = [250, 400, 700]
+line_width = 5
+current_line_index = 0
+
+# Goal properties
+goal_x = 850
+goal_y = HEIGHT // 2 - 50
+goal_width = 60
+goal_height = 100
+
+# Game state
+state = "start"
+font = pygame.font.SysFont(None, 32)
+small_font = pygame.font.SysFont(None, 24)
+
+# Function to draw the robot
+def draw_robot(x, y):
+    pygame.draw.rect(screen, ROBOT_COLOR, (x, y, robot_width, robot_height), 0, 5)
+    pygame.draw.rect(screen, (30, 60, 90), (x, y, robot_width, robot_height), 3, 5)
+    
+    # Draw wheels
+    pygame.draw.rect(screen, (40, 40, 40), (x - 5, y + 10, 10, 20), 0, 3)
+    pygame.draw.rect(screen, (40, 40, 40), (x - 5, y + robot_height - 30, 10, 20), 0, 3)
+    pygame.draw.rect(screen, (40, 40, 40), (x + robot_width - 5, y + 10, 10, 20), 0, 3)
+    pygame.draw.rect(screen, (40, 40, 40), (x + robot_width - 5, y + robot_height - 30, 10, 20), 0, 3)
+    
+    # Draw details
+    pygame.draw.rect(screen, (100, 160, 210), (x + 10, y + 10, 20, 15), 0, 3)
+    pygame.draw.rect(screen, (100, 160, 210), (x + robot_width - 30, y + 10, 20, 15), 0, 3)
+    
+    # Draw IR sensor
+    pygame.draw.rect(screen, (50, 50, 50), (x + robot_width, y + robot_height//2 - 5, sensor_offset, 10))
+    pygame.draw.line(screen, (200, 0, 0) if sensor_active else (100, 100, 100), 
+                    (x + robot_width + sensor_offset, y + robot_height//2), 
+                    (x + robot_width + sensor_offset + sensor_length, y + robot_height//2), 2)
+
+# Function to draw the frame
+def draw_frame(x, y):
+    pygame.draw.rect(screen, FRAME_COLOR, (x - (frame_width - robot_width)//2, y, frame_width, frame_height), 0, 5)
+    pygame.draw.rect(screen, (120, 40, 40), (x - (frame_width - robot_width)//2, y, frame_width, frame_height), 3, 5)
+    
+    # Draw frame connectors
+    pygame.draw.line(screen, FRAME_COLOR, (x + 10, robot_y + robot_height), (x + 10, y), 4)
+    pygame.draw.line(screen, FRAME_COLOR, (x + robot_width - 10, robot_y + robot_height), (x + robot_width - 10, y), 4)
+
+# Function to draw the ball
+def draw_ball(x, y):
+    pygame.draw.circle(screen, BALL_COLOR, (int(x), int(y)), ball_radius)
+    pygame.draw.circle(screen, (200, 100, 0), (int(x), int(y)), ball_radius, 2)
+    
+    # Draw details on the ball
+    pygame.draw.arc(screen, (220, 160, 30), (x - ball_radius, y - ball_radius, ball_radius*2, ball_radius*2), 
+                   math.pi/4, 3*math.pi/4, 2)
+    pygame.draw.arc(screen, (220, 160, 30), (x - ball_radius, y - ball_radius, ball_radius*2, ball_radius*2), 
+                   5*math.pi/4, 7*math.pi/4, 2)
+
+# Function to draw the goal
+def draw_goal():
+    pygame.draw.rect(screen, GOAL_COLOR, (goal_x, goal_y, goal_width, goal_height), 0, 10)
+    pygame.draw.rect(screen, (30, 100, 30), (goal_x, goal_y, goal_width, goal_height), 3, 10)
+    pygame.draw.rect(screen, (200, 220, 200), (goal_x, goal_y + goal_height//2 - 20, goal_width, 40), 0, 5)
+    
+    # Draw netting
+    for i in range(1, 6):
+        pygame.draw.line(screen, (200, 220, 200), 
+                        (goal_x + i*goal_width//6, goal_y),
+                        (goal_x + i*goal_width//6, goal_y + goal_height), 1)
+    for i in range(1, 6):
+        pygame.draw.line(screen, (200, 220, 200), 
+                        (goal_x, goal_y + i*goal_height//6),
+                        (goal_x + goal_width, goal_y + i*goal_height//6), 1)
+
+# Function to draw lines
+def draw_lines():
+    for i, line_x in enumerate(lines_x):
+        if i == 0:
+            pygame.draw.line(screen, (100, 100, 255), (line_x, 0), (line_x, HEIGHT), 3)
+        else:
+            pygame.draw.line(screen, LINE_COLOR, (line_x, 0), (line_x, HEIGHT), line_width)
+        
+        # Label lines
+        line_text = small_font.render(f"Line {i+1}", True, TEXT_COLOR)
+        screen.blit(line_text, (line_x - 25, 10))
+
+# Function to draw status information
+def draw_status():
+    # Draw state
+    state_text = font.render(f"State: {state.upper()}", True, TEXT_COLOR)
+    screen.blit(state_text, (10, 10))
+    
+    # Draw instructions
+    instructions = [
+        "Press SPACE to start/pause",
+        "Press R to reset simulation",
+        "Press UP/DOWN to adjust robot speed"
+    ]
+    
+    for i, instruction in enumerate(instructions):
+        instr_text = small_font.render(instruction, True, TEXT_COLOR)
+        screen.blit(instr_text, (WIDTH - instr_text.get_width() - 10, 10 + i*25))
+    
+    # Draw speed
+    speed_text = small_font.render(f"Robot Speed: {robot_speed}", True, TEXT_COLOR)
+    screen.blit(speed_text, (10, 45))
+    
+    # Draw ball status
+    ball_status = "In frame" if ball_in_frame else "Moving toward goal" if not ball_scored else "SCORED!"
+    ball_text = small_font.render(f"Ball: {ball_status}", True, TEXT_COLOR)
+    screen.blit(ball_text, (10, 70))
+    
+    # Draw frame status
+    frame_status = "Raised" if not frame_lowered else "Lowered"
+    frame_text = small_font.render(f"Frame: {frame_status}", True, TEXT_COLOR)
+    screen.blit(frame_text, (10, 95))
+
+# Main game loop
+clock = pygame.time.Clock()
+running = True
+paused = False
+
+while running:
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+        elif event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_SPACE:
+                paused = not paused
+            elif event.key == pygame.K_r:
+                # Reset simulation
+                robot_x = 100
+                frame_y = frame_raised_y
+                frame_lowered = False
+                ball_x = robot_x + robot_width // 2
+                ball_y = robot_y - ball_radius - 5
+                ball_speed_x = 0
+                ball_in_frame = True
+                ball_scored = False
+                current_line_index = 0
+                state = "start"
+            elif event.key == pygame.K_UP:
+                robot_speed = min(5, robot_speed + 0.5)
+            elif event.key == pygame.K_DOWN:
+                robot_speed = max(0.5, robot_speed - 0.5)
+    
+    if not paused:
+        # Update robot position
+        if state != "goal_reached":
+            robot_x += robot_speed
+        
+        # Sensor activation
+        sensor_active = False
+        for line_x in lines_x:
+            if robot_x + robot_width + sensor_offset < line_x < robot_x + robot_width + sensor_offset + sensor_length:
+                sensor_active = True
+                break
+        
+        # State transitions
+        if state == "start" and robot_x + robot_width > lines_x[0]:
+            state = "first_line_detected"
+            frame_lowered = True
+        elif state == "first_line_detected" and robot_x + robot_width > lines_x[1]:
+            state = "second_line_detected"
+            frame_lowered = False
+            ball_in_frame = False
+            ball_speed_x = 8  # Ball is propelled forward
+        elif state == "second_line_detected" and ball_x > goal_x and goal_y < ball_y < goal_y + goal_height:
+            state = "goal_reached"
+            ball_scored = True
+        
+        # Update frame position
+        if frame_lowered:
+            frame_y = min(frame_lowered_y, frame_y + 3)
+        else:
+            frame_y = max(frame_raised_y, frame_y - 3)
+        
+        # Update ball position
+        if not ball_in_frame:
+            ball_x += ball_speed_x
+            ball_speed_x *= 0.98  # Friction
+            
+            # Add some gravity effect
+            if ball_y < HEIGHT - ball_radius:
+                ball_y += 2
+        
+        # Keep ball in frame if not propelled
+        if ball_in_frame:
+            ball_x = robot_x + robot_width // 2
+            ball_y = robot_y - ball_radius - 5
+    
+    # Drawing
+    screen.fill(BACKGROUND)
+    
+    # Draw lines
+    draw_lines()
+    
+    # Draw goal
+    draw_goal()
+    
+    # Draw robot
+    draw_robot(robot_x, robot_y)
+    
+    # Draw frame
+    draw_frame(robot_x, frame_y)
+    
+    # Draw ball
+    if not ball_scored or state != "goal_reached":
+        draw_ball(ball_x, ball_y)
+    
+    # Draw status information
+    draw_status()
+    
+    # Draw success message if goal scored
+    if state == "goal_reached":
+        success_text = font.render("GOAL! Ball successfully scored!", True, (0, 100, 0))
+        screen.blit(success_text, (WIDTH//2 - success_text.get_width()//2, HEIGHT//2 - 50))
+    
+    pygame.display.flip()
+    clock.tick(60)
+
+pygame.quit()
